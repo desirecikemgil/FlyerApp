@@ -1,0 +1,26 @@
+name: Gebäudedaten aktualisieren
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/fetch_osm.py', '.github/workflows/osm.yml']
+  schedule:
+    - cron: '23 3 * * 1'   # jeden Montag ca. 4 Uhr (UTC+1)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: osm
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python scripts/fetch_osm.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add osm.json
+          git diff --cached --quiet || (git commit -m "Gebäudedaten aktualisiert" && git push)

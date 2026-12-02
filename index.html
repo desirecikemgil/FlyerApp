@@ -420,6 +420,21 @@ async function fetchOSM(onProg){
   } finally { clearInterval(ticker); }
 }
 
+// Vorab von GitHub Actions geladene Gebäudedaten (gleiche Domain, danach Rohdatei auf GitHub)
+const STATIC_URLS = ['osm.json', 'https://raw.githubusercontent.com/desirecikemgil/FlyerApp/main/osm.json'];
+async function fetchStatic(onProg){
+  for (const u of STATIC_URLS) {
+    try {
+      const r = await fetch(u, {cache:'no-cache'}); if (!r.ok) throw new Error('HTTP '+r.status);
+      const rd = r.body.getReader(); const chunks=[]; let n=0;
+      for(;;){ const {done:d, value} = await rd.read(); if(d) break; chunks.push(value); n+=value.length; onProg(n); }
+      const txt = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
+      const j = JSON.parse(txt); if (!j.elements || j.elements.length < 1000) throw new Error('unvollständig');
+      return {t:j.t||Date.now(), src:'GitHub-Kopie von '+(j.src||'OpenStreetMap')+(j.osm_base?' (OSM-Stand '+new Date(j.osm_base).toLocaleDateString('de-DE')+')':''), txt};
+    } catch (e) { console.warn('static', u, e); }
+  }
+  return null;
+}
 const RES_T = new Set(['house','detached','semidetached_house','terrace','apartments','residential','bungalow','dormitory','farm','semi','villa']);
 const NONRES_T = new Set(['garage','garages','carport','shed','roof','hut','cabin','greenhouse','industrial','commercial','retail','warehouse','office','church','chapel','school','kindergarten','public','civic','hospital','service','transformer_tower','train_station','ruins','sports_hall','toilets','kiosk','boathouse','allotment_house','bunker','government','supermarket','parking','stable','barn','container','tent','storage_tank','water_tower','grandstand','pavilion','sports_centre','college','university','fire_station','religious','mosque','temple','gatehouse','manufacture','farm_auxiliary','shelter','bridge','tower','static_caravan']);
 const DEF_LEVELS = {house:1.8, detached:1.8, semidetached_house:1.8, terrace:2.2, bungalow:1, villa:2.2, apartments:3.6, residential:3.0, dormitory:3, farm:1.6, yes:2.0};
@@ -945,8 +960,13 @@ function loader(show, t, s, p){ const l=$('#loader'); l.style.display=show?'grid
 async function loadBuildings(force){
   try {
     let cached = !force && await IDB.get('osm_v1');
-    if (cached && Date.now()-cached.t > 45*864e5) { toast('Gebäudedaten älter als 45 Tage – lade neu…'); cached=null; }
+    if (cached && Date.now()-cached.t > 10*864e5) cached=null;
     let pack = cached;
+    if (!pack) {
+      loader(true, 'Lade Gebäudedaten…', 'Vorbereitete Datei von deiner Seite', 5);
+      pack = await fetchStatic(n=>loader(true, 'Lade Gebäudedaten…', `${fmt(n/1048576,1)} MB empfangen`, Math.min(95, 5+n/60000)));
+      if (pack) await IDB.set('osm_v1', pack);
+    }
     if (!pack) {
       loader(true, 'Lade Gebäude aus OpenStreetMap…', 'Einmalig ca. 5–10 MB, danach gespeichert', 3);
       pack = await fetchOSM((n,host,sec)=>{ if (fatalShown) return; if (!n) loader(true, 'Lade Gebäude aus OpenStreetMap…', `Server berechnet die Häuser deines Gebiets … ${sec} s (meist 15–60 s, nur beim ersten Mal)`, Math.min(40, 3+sec*0.7)); else loader(true, 'Lade Gebäude aus OpenStreetMap…', `${fmt(n/1048576,1)} MB empfangen · ${host}`, Math.min(95, 40+n/120000)); });
